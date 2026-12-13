@@ -151,15 +151,15 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
             every { beanFactory.getBean(cacheKeyGenerator, KeyGenerator::class.java) } returns CustomGenerator()
 
             stubTargetMethod(TestBean::cacheableWithDefaultKeyGenerator.name)
-            reqShieldAspect.getCacheableCacheKey(joinPoint)
+            reqShieldAspect.getCacheableReqShieldKey(joinPoint)
             stubTargetMethod(TestBean::cacheableWithKeyGenerator.name)
-            reqShieldAspect.getCacheableCacheKey(joinPoint)
+            reqShieldAspect.getCacheableReqShieldKey(joinPoint)
 
             verify(exactly = 0) { reqShieldAspect.createEvaluationContext(any(), any(), any()) }
 
             stubTargetMethod(TestBean::cacheableWithCustomKey.name)
-            reqShieldAspect.getCacheableCacheKey(joinPoint)
-            reqShieldAspect.getCacheableCacheKey(joinPoint)
+            reqShieldAspect.getCacheableReqShieldKey(joinPoint)
+            reqShieldAspect.getCacheableReqShieldKey(joinPoint)
 
             verify(exactly = 2) { reqShieldAspect.createEvaluationContext(any(), any(), any()) }
         }
@@ -169,9 +169,9 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         runTest {
             stubTargetMethod(TestBean::cacheableWithCustomKey.name)
 
-            val first = reqShieldAspect.getCacheableCacheKey(joinPoint)
+            val first = reqShieldAspect.getCacheableReqShieldKey(joinPoint)
             every { joinPoint.args } returns arrayOf(mapOf("x" to "otherX", "y" to "otherY"), mockContinuation)
-            val second = reqShieldAspect.getCacheableCacheKey(joinPoint)
+            val second = reqShieldAspect.getCacheableReqShieldKey(joinPoint)
 
             assertEquals(namespacedSpelKey, first)
             assertEquals("$cacheName::otherXotherY", second)
@@ -238,7 +238,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         runTest {
             val reqShieldData = ReqShieldData(methodReturn, 1000)
             stubTargetMethod(TestBean::evictFailing.name)
-            val evictKey = reqShieldAspect.getCacheEvictCacheKey(joinPoint)
+            val evictKey = reqShieldAspect.getCacheEvictKey(joinPoint)
             reqShieldCache.put(cacheName, evictKey, reqShieldData, 1000)
             coEvery { joinPoint.proceed(any<Array<Any?>>()) } coAnswers { targetObject.evictFailing(argument) }
 
@@ -252,7 +252,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         runTest {
             stubTargetMethod(TestBean::cacheableWithCustomKey.name)
 
-            assertEquals(namespacedSpelKey, reqShieldAspect.getCacheableCacheKey(joinPoint))
+            assertEquals(namespacedSpelKey, reqShieldAspect.getCacheableReqShieldKey(joinPoint))
         }
 
     @Test
@@ -260,7 +260,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         runTest {
             stubTargetMethod(TestBean::evict.name)
 
-            assertEquals(spelEvaluatedKey, reqShieldAspect.getCacheEvictCacheKey(joinPoint))
+            assertEquals(spelEvaluatedKey, reqShieldAspect.getCacheEvictKey(joinPoint))
         }
 
     @Test
@@ -269,7 +269,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
             every { beanFactory.getBean(cacheKeyGenerator, KeyGenerator::class.java) } returns CustomGenerator()
             stubTargetMethod(TestBean::cacheableWithKeyGenerator.name)
 
-            assertEquals("$cacheName::$keyGeneratorKey", reqShieldAspect.getCacheableCacheKey(joinPoint))
+            assertEquals("$cacheName::$keyGeneratorKey", reqShieldAspect.getCacheableReqShieldKey(joinPoint))
         }
 
     @Test
@@ -280,7 +280,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
             assertEquals(
                 // A single argument is the key itself; this one is a map, which is written by content, so the key is the argument itself
                 "$cacheName::{x=paramX, y=paramY}",
-                reqShieldAspect.getCacheableCacheKey(joinPoint),
+                reqShieldAspect.getCacheableReqShieldKey(joinPoint),
             )
         }
 
@@ -288,10 +288,10 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     fun cacheKeysOfTwoCacheNamesNeverCollide() =
         runTest {
             stubTargetMethod(TestBean::cacheableWithCustomKey.name)
-            val first = reqShieldAspect.getCacheableCacheKey(joinPoint)
+            val first = reqShieldAspect.getCacheableReqShieldKey(joinPoint)
 
             stubTargetMethod(TestBean::cacheableWithOtherCacheName.name)
-            val second = reqShieldAspect.getCacheableCacheKey(joinPoint)
+            val second = reqShieldAspect.getCacheableReqShieldKey(joinPoint)
 
             assertEquals(namespacedSpelKey, first)
             assertEquals("OtherCacheName::$spelEvaluatedKey", second)
@@ -333,7 +333,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
 
             val exception =
                 assertFailsWith<IllegalArgumentException> {
-                    reqShieldAspect.getCacheableCacheKey(joinPoint)
+                    reqShieldAspect.getCacheableReqShieldKey(joinPoint)
                 }
 
             assertTrue(exception.message!!.contains("mutually exclusive"), exception.message)
@@ -346,7 +346,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
 
             val exception =
                 assertFailsWith<IllegalArgumentException> {
-                    reqShieldAspect.getCacheableCacheKey(joinPoint)
+                    reqShieldAspect.getCacheableReqShieldKey(joinPoint)
                 }
 
             assertTrue(exception.message!!.contains(TestBean::cacheableWithUnresolvableKey.name), exception.message)

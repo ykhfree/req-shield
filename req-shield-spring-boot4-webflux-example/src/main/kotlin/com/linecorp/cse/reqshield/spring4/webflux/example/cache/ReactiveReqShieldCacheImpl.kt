@@ -31,7 +31,7 @@ import java.time.Duration
  */
 private const val UNLOCK_SCRIPT = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
 
-/** Stores each entry under `"{cacheName}::{key}"`, the Redis layout of versions before 1.4.0. */
+/** Stores each entry under the Redis key `"{cacheName}::{key}"`. */
 @Service
 class ReactiveReqShieldCacheImpl<T>(
     private val redisOperations: ReactiveRedisOperations<String, ReqShieldData<T>>,
@@ -41,19 +41,19 @@ class ReactiveReqShieldCacheImpl<T>(
     override fun get(
         cacheName: String,
         key: String,
-    ): Mono<ReqShieldData<T>?> = redisOperations.opsForValue()[redisKey(cacheName, key)]
+    ): Mono<ReqShieldData<T>?> = redisOperations.opsForValue()[redisKeyOf(cacheName, key)]
 
     override fun put(
         cacheName: String,
         key: String,
         value: ReqShieldData<T>,
         timeToLiveMillis: Long,
-    ): Mono<Boolean> = redisOperations.opsForValue().set(redisKey(cacheName, key), value, Duration.ofMillis(timeToLiveMillis))
+    ): Mono<Boolean> = redisOperations.opsForValue().set(redisKeyOf(cacheName, key), value, Duration.ofMillis(timeToLiveMillis))
 
     override fun evict(
         cacheName: String,
         key: String,
-    ): Mono<Boolean> = redisOperations.opsForValue().delete(redisKey(cacheName, key))
+    ): Mono<Boolean> = redisOperations.opsForValue().delete(redisKeyOf(cacheName, key))
 
     override fun globalLock(
         lockKey: String,
@@ -71,8 +71,14 @@ class ReactiveReqShieldCacheImpl<T>(
             .map { it == 1L }
             .defaultIfEmpty(false)
 
-    private fun redisKey(
-        cacheName: String,
-        key: String,
-    ) = "$cacheName::$key"
+    companion object {
+        /**
+         * The Redis key of an entry: `{cacheName}::{key}`, the layout of `RedisCacheManager`. Versions before 1.4.0 gave
+         * the cache bean this key, so the entries that they wrote stay readable.
+         */
+        private fun redisKeyOf(
+            cacheName: String,
+            key: String,
+        ) = "$cacheName::$key"
+    }
 }

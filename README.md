@@ -97,13 +97,22 @@ refresh dependencies with `./gradlew build --refresh-dependencies`.
   a `CaffeineCacheManager`.
 - The cache bean implements `ReqShieldCache` (`core-spring`), `ReactiveReqShieldCache` (`core-spring-webflux`) or
   `CoroutineReqShieldCache` (`core-spring-webflux-kotlin-coroutine`).
-- The implementation decides how a name and a key make an entry. Versions before 1.4.0 stored every entry under
-  `"{cacheName}::{key}"` (the convention of Spring's `RedisCacheManager`). To keep reading the entries that those
-  versions wrote, join the two the same way, as the Redis implementations of the example modules do.
+- The implementation decides how a name and a key make an entry. Keep the entries of two cache names apart, also
+  when they use the same key: an implementation that drops `cacheName` gives `product` and `order` one entry for the
+  key `1`.
+- Versions before 1.4.0 gave the cache bean the key `"{cacheName}::{key}"` (the convention of Spring's
+  `RedisCacheManager`). To keep reading the entries that those versions wrote, join the two the same way, as the
+  Redis implementations of the example modules do.
+- An entry must expire in the store. `ReqShield` returns any entry that `get` finds, also one older than its
+  `timeToLiveMillis`: the age of an entry only starts a refresh in the background (see `decisionForUpdate`).
+  A Spring `Cache`, for example of a `CaffeineCacheManager`, has no TTL for each entry and ignores
+  `timeToLiveMillis`. For such a cache, set the expiry of the cache (`expireAfterWrite`) to at least the longest
+  `timeToLiveMillis` of the annotations that use that cache name, and limit its size (`maximumSize`). Or treat an
+  entry whose `createdAt` is older than its `timeToLiveMillis` as absent in `get`.
 - `@ReqShieldCacheEvict` gives the cache the same name and key as `@ReqShieldCacheable`, so an evict with the same
   `cacheName` and the same key source always targets the entry written by `@ReqShieldCacheable`.
-- Lock keys still hold the cache name: they are derived from `"{cacheName}::{key}"` and prefixed with `reqshield:lock:`,
-  so two caches that happen to use the same raw key never share a lock.
+- `ReqShield` still gets `"{cacheName}::{key}"`, and its lock keys are derived from it (`reqshield:lock:` in front,
+  the lock type after). So two caches that happen to use the same raw key never share a lock.
 - **Upgrading from versions before 1.4.0:** each method of the cache interface takes `cacheName` as its first argument,
   and the WebFlux and coroutine interfaces, both named `AsyncCache` before, are now `ReactiveReqShieldCache` and
   `CoroutineReqShieldCache`. Rename the interface, add the argument, and join `"$cacheName::$key"` where the old
@@ -165,7 +174,7 @@ refresh dependencies with `./gradlew build --refresh-dependencies`.
   command reaches the store before the lock command, the lock still stays until its timeout ends.
 - The example modules contain working implementations for `RedisTemplate`, `ReactiveRedisTemplate` and the coroutine
   extensions.
-- A global lock also uses the local lock map of the JVM (see "Local lock map size"). Its entries have the cache key
+- A global lock also uses the local lock map of the JVM (see "Local lock map size"). Its entries have the key passed to `ReqShield` (`{cacheName}::{key}` in the Spring adapters)
   with the prefix `creation-front:` (the request that asks the lock store for a creation lock) or `refresh-attempt:`
   (the last request that asked for a refresh lock), and the number of the `ReqShield` instance in front of that.
   `req-shield.lock.max-entries` applies to them. Once the map is full, each request for a new key asks the lock store

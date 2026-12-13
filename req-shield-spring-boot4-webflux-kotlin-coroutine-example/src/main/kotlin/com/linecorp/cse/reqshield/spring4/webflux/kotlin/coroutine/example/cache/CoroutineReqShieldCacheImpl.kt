@@ -71,7 +71,10 @@ class CoroutineReqShieldCacheImpl<T>(
             .awaitFirstOrNull() == 1L
 
     companion object {
-        /** The Redis key of an entry: the layout of `RedisCacheManager`, which versions before 1.4.0 used for every entry. */
+        /**
+         * The Redis key of an entry: `{cacheName}::{key}`, the layout of `RedisCacheManager`. Versions before 1.4.0 gave
+         * the cache bean this key, so the entries that they wrote stay readable.
+         */
         private fun redisKeyOf(
             cacheName: String,
             key: String,

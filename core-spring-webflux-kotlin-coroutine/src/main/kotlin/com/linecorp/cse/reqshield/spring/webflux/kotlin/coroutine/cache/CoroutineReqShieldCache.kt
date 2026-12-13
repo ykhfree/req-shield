@@ -24,8 +24,15 @@ import com.linecorp.cse.reqshield.support.model.ReqShieldData
  * Each call gets the `cacheName` of the annotation and the key of the call apart, so an implementation can pick the
  * cache of that name, for example with `CacheManager.getCache(cacheName)`. The key holds no cache name.
  *
- * The implementation decides how a name and a key make an entry. Versions before 1.4.0 stored every entry under
- * `"{cacheName}::{key}"`. Join them the same way to keep reading the entries that those versions wrote.
+ * The implementation decides how a name and a key make an entry. Keep the entries of two cache names apart, also
+ * when they use the same key. Versions before 1.4.0 gave the cache bean the key `"{cacheName}::{key}"`. Join the
+ * two the same way to keep reading the entries that those versions wrote.
+ *
+ * An entry must expire in the store. `ReqShield` returns any entry that [get] finds, also an entry older than its
+ * `timeToLiveMillis`; the age of an entry only starts a refresh in the background. A Spring `Cache` (for example of
+ * a `CaffeineCacheManager`) has no TTL for each entry. For such a cache, set the expiry of the cache (for example
+ * `expireAfterWrite`) to at least the longest `timeToLiveMillis` of the annotations that use it, and limit its
+ * size. Or treat an entry older than its `timeToLiveMillis` as absent in [get].
  */
 interface CoroutineReqShieldCache<T> {
     suspend fun get(

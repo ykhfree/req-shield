@@ -41,7 +41,10 @@ import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.data.redis.core.ReactiveRedisOperations
 import org.springframework.data.redis.core.getAndAwait
+import org.springframework.data.redis.core.hasKeyAndAwait
+import org.springframework.data.redis.core.setAndAwait
 import org.springframework.test.context.junit.jupiter.SpringExtension
+import java.time.Duration
 import java.util.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertFailsWith
@@ -60,6 +63,10 @@ class CacheAnnotationTest : AbstractRedisTest() {
 
     @Autowired
     lateinit var reqShieldCache: CoroutineReqShieldCache<Product>
+
+    @Autowired
+    @Qualifier("redisOperations")
+    lateinit var redisOperations: ReactiveRedisOperations<String, ReqShieldData<Product>>
 
     @Autowired
     @Qualifier("redisOperationsForGlobalLock")
@@ -208,8 +215,17 @@ class CacheAnnotationTest : AbstractRedisTest() {
             val testProductId: String = UUID.randomUUID().toString()
             val lockKey = "$LOCK_KEY_PREFIX${reqShieldKeyOf(testProductId)}_CREATE"
 
-            // when
-            sampleService.getProductForGlobalLock(testProductId)
+            // when the call runs (about 500 ms), the lock key must exist
+            val call = async { sampleService.getProductForGlobalLock(testProductId) }
+            var lockSeen = false
+            var polls = 0
+            while (!lockSeen && polls < 200) {
+                lockSeen = globalLockOperations.opsForValue().getAndAwait(lockKey) != null
+                polls++
+                if (!lockSeen) delay(10)
+            }
+            assertTrue(lockSeen, "The global lock key $lockKey was never seen while the call ran")
+            call.await()
 
             // then the background cache write releases the lock it owns
             var attempts = 0
@@ -234,6 +250,39 @@ class CacheAnnotationTest : AbstractRedisTest() {
             assertFalse(lockSupport.globalUnLock(lockKey, "intruder"))
             assertTrue(lockSupport.globalUnLock(lockKey, "owner"))
             assertNull(globalLockOperations.opsForValue().getAndAwait(lockKey))
+        }
+
+    @Test
+    fun `entry is stored under the raw Redis key cacheName and key joined by two colons`() =
+        runBlocking {
+            val testProductId: String = UUID.randomUUID().toString()
+
+            sampleService.getProduct(testProductId)
+
+            var attempts = 0
+            while (!redisOperations.hasKeyAndAwait(reqShieldKeyOf(testProductId)) && attempts < 30) {
+                attempts++
+                delay(100)
+            }
+            assertTrue(redisOperations.hasKeyAndAwait(reqShieldKeyOf(testProductId)))
+            assertFalse(redisOperations.hasKeyAndAwait(keyOf(testProductId)))
+        }
+
+    @Test
+    fun `entry written under the raw key cacheName and key joined by two colons is read`() =
+        runBlocking {
+            val testProductId: String = UUID.randomUUID().toString()
+            val legacyProduct = Product(testProductId, "legacy")
+            assertTrue(
+                redisOperations
+                    .opsForValue()
+                    .setAndAwait(reqShieldKeyOf(testProductId), ReqShieldData(legacyProduct, 60_000), Duration.ofMillis(60_000)),
+            )
+
+            val result = sampleService.getProduct(testProductId)
+
+            assertEquals(legacyProduct, result)
+            assertEquals(0, sampleService.getRequestCount())
         }
 
     private suspend fun putEvictionTestEntry(key: String) {

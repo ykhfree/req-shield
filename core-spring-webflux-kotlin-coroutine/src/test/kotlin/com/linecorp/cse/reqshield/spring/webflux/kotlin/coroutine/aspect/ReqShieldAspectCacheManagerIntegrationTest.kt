@@ -21,11 +21,16 @@ import com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.annotation.Req
 import com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.cache.CoroutineReqShieldCache
 import com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.config.LibAutoConfiguration
 import com.linecorp.cse.reqshield.support.model.ReqShieldData
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.cache.CacheManager
@@ -34,9 +39,15 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** A cache that picks the Spring cache of the annotation's cache name, as one backed by `CaffeineCacheManager` does. */
+/**
+ * Runs the aspect through a real proxy.
+ * The cache picks the Spring cache of the annotation's cache name, the way a cache backed by `CaffeineCacheManager` does.
+ * The test uses `ConcurrentMapCacheManager`.
+ */
 class ReqShieldAspectCacheManagerIntegrationTest {
     private lateinit var context: AnnotationConfigApplicationContext
     private lateinit var service: NamedService
@@ -114,7 +125,30 @@ class ReqShieldAspectCacheManagerIntegrationTest {
             assertEquals(1, service.colonCalls())
         }
 
-    /** Stores the [ReqShieldData] itself, so the age of an entry survives like in any other implementation. */
+    @Test
+    fun sameKeyInTwoCachesShouldNotShareALock() =
+        runBlocking {
+            val gate = context.getBean(Gate::class.java)
+            try {
+                val first = async(Dispatchers.Default) { service.first("1") }
+                assertTrue(withContext(Dispatchers.IO) { gate.entered.await(5, TimeUnit.SECONDS) }, "first() was not reached")
+
+                // a shared lock would make second() wait about 3 s for first()
+                assertEquals("second-1", withTimeout(1000) { service.second("1") })
+
+                gate.release.countDown()
+                assertEquals("first-1", first.await())
+            } finally {
+                gate.release.countDown()
+            }
+        }
+
+    /**
+     * Stores the [ReqShieldData] itself, so the age of an entry survives like in any other implementation.
+     * A Spring `Cache` has no TTL for each entry, so this class drops `timeToLiveMillis`.
+     * A real one sets `expireAfterWrite` of the cache to at least the longest `timeToLiveMillis` of the annotations.
+     * Or it treats an entry older than its `timeToLiveMillis` as absent in `get`.
+     */
     class CacheManagerCoroutineReqShieldCache(
         private val cacheManager: CacheManager,
     ) : CoroutineReqShieldCache<String> {
@@ -151,10 +185,21 @@ class ReqShieldAspectCacheManagerIntegrationTest {
             CacheManagerCoroutineReqShieldCache(cacheManager)
 
         @Bean
-        open fun namedService(): NamedService = NamedService()
+        open fun gate(): Gate = Gate()
+
+        @Bean
+        open fun namedService(gate: Gate): NamedService = NamedService(gate)
     }
 
-    open class NamedService {
+    /** Lets a test hold a service method inside its body. */
+    class Gate {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+    }
+
+    open class NamedService(
+        private val gate: Gate,
+    ) {
         private val productCounter = AtomicInteger(0)
         private val orderCounter = AtomicInteger(0)
         private val colonCounter = AtomicInteger(0)
@@ -174,6 +219,16 @@ class ReqShieldAspectCacheManagerIntegrationTest {
 
         @ReqShieldCacheEvict(cacheName = "product", key = "#id")
         open suspend fun removeProduct(id: String): Boolean = true
+
+        @ReqShieldCacheable(cacheName = "first", key = "#id")
+        open suspend fun first(id: String): String {
+            gate.entered.countDown()
+            gate.release.await(10, TimeUnit.SECONDS)
+            return "first-$id"
+        }
+
+        @ReqShieldCacheable(cacheName = "second", key = "#id")
+        open suspend fun second(id: String): String = "second-$id"
 
         @ReqShieldCacheable(cacheName = "order", key = "#id")
         open suspend fun order(id: String): String {

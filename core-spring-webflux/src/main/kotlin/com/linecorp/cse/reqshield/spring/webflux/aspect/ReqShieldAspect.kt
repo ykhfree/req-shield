@@ -24,6 +24,7 @@ import com.linecorp.cse.reqshield.spring.webflux.annotation.ReqShieldCacheable
 import com.linecorp.cse.reqshield.spring.webflux.cache.GlobalLockSupport
 import com.linecorp.cse.reqshield.spring.webflux.cache.ReactiveReqShieldCache
 import com.linecorp.cse.reqshield.spring.webflux.cache.StoreScopeSupport
+import com.linecorp.cse.reqshield.support.key.CacheNamePrefix
 import com.linecorp.cse.reqshield.support.utils.cacheKeyOfArguments
 import com.linecorp.cse.reqshield.support.utils.cacheKeyOfValue
 import com.linecorp.cse.reqshield.support.utils.requireOwnToString
@@ -86,7 +87,7 @@ open class ReqShieldAspect<T>(
     @Around("@annotation(com.linecorp.cse.reqshield.spring.webflux.annotation.ReqShieldCacheable)")
     fun aroundTargetCacheable(joinPoint: ProceedingJoinPoint): Mono<Any?> {
         val cacheable = getCacheableMethod(joinPoint)
-        val reqShieldKey = cacheable.keySource.reqShieldKeyOf(buildKey(cacheable.keySource, joinPoint))
+        val reqShieldKey = reqShieldKeyOf(cacheable.keySource, joinPoint)
 
         // Mono.map rejects a null result, so the null decision is taken on the wrapper instead of on the value.
         val reqShieldDataMono =
@@ -172,10 +173,15 @@ open class ReqShieldAspect<T>(
         val reqShieldConfiguration =
             ReqShieldConfiguration(
                 setCacheFunction = { reqShieldKey, reqShieldData, timeToLiveMillis ->
-                    reqShieldCache.put(keySource.cacheName, keySource.keyOf(reqShieldKey), reqShieldData, timeToLiveMillis)
+                    reqShieldCache.put(
+                        keySource.cacheName,
+                        keySource.cacheNamePrefix.removeFrom(reqShieldKey),
+                        reqShieldData,
+                        timeToLiveMillis,
+                    )
                 },
                 getCacheFunction = { reqShieldKey ->
-                    reqShieldCache.get(keySource.cacheName, keySource.keyOf(reqShieldKey))
+                    reqShieldCache.get(keySource.cacheName, keySource.cacheNamePrefix.removeFrom(reqShieldKey))
                 },
                 globalLockFunction =
                     lockSupport?.let { support ->
@@ -218,12 +224,20 @@ open class ReqShieldAspect<T>(
         AnnotationUtils.getAnnotation(method, ReqShieldCacheEvict::class.java)
             ?: throw IllegalArgumentException("ReqShieldCacheEvict annotation is required")
 
-    /** The key that [ReqShield] and its locks get for the call: the cache name, `::` and the key of the call. */
-    internal fun getCacheableCacheKey(joinPoint: ProceedingJoinPoint): String =
-        getCacheableMethod(joinPoint).keySource.let { it.reqShieldKeyOf(buildKey(it, joinPoint)) }
+    internal fun getCacheableReqShieldKey(joinPoint: ProceedingJoinPoint): String =
+        reqShieldKeyOf(
+            getCacheableMethod(joinPoint).keySource,
+            joinPoint,
+        )
 
     /** The key that the cache gets for an evict. It holds no cache name. */
-    internal fun getCacheEvictCacheKey(joinPoint: ProceedingJoinPoint): String = buildKey(getEvictMethod(joinPoint), joinPoint)
+    internal fun getCacheEvictKey(joinPoint: ProceedingJoinPoint): String = buildKey(getEvictMethod(joinPoint), joinPoint)
+
+    /** The key that [ReqShield] and its locks get for the call: the cache name, `::` and the key of the call. */
+    private fun reqShieldKeyOf(
+        keySource: KeySource,
+        joinPoint: ProceedingJoinPoint,
+    ): String = keySource.cacheNamePrefix.addTo(buildKey(keySource, joinPoint))
 
     /** Checks the key attributes and parses or looks up what they name, once per intercepted method. */
     private fun createKeySource(
@@ -350,19 +364,8 @@ open class ReqShieldAspect<T>(
         val expression: Expression?,
         val keyGenerator: KeyGenerator?,
     ) {
-        /**
-         * [ReqShield] gets the cache name in front of the key, so the locks and signals of two caches that use the
-         * same key stay apart.
-         */
-        private val reqShieldKeyPrefix = "$cacheName::"
-
-        fun reqShieldKeyOf(key: String): String = reqShieldKeyPrefix + key
-
-        /**
-         * The key of the call from a key of [reqShieldKeyOf]. It cuts the prefix by its length, so a `::` inside the
-         * cache name or the key cannot move the cut.
-         */
-        fun keyOf(reqShieldKey: String): String = reqShieldKey.substring(reqShieldKeyPrefix.length)
+        /** Gives [ReqShield] the cache name in front of the key, and gives the cache the key alone. */
+        val cacheNamePrefix = CacheNamePrefix(cacheName)
     }
 
     private class CacheableMethod<T>(
