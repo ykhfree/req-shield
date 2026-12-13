@@ -18,14 +18,30 @@ package com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.cache
 
 import com.linecorp.cse.reqshield.support.model.ReqShieldData
 
-interface AsyncCache<T> {
-    suspend fun get(key: String): ReqShieldData<T>?
+/**
+ * The cache behind `@ReqShieldCacheable` and `@ReqShieldCacheEvict`.
+ *
+ * Each call gets the `cacheName` of the annotation and the key of the call apart, so an implementation can pick the
+ * cache of that name, for example with `CacheManager.getCache(cacheName)`. The key holds no cache name.
+ *
+ * The implementation decides how a name and a key make an entry. Versions before 1.4.0 stored every entry under
+ * `"{cacheName}::{key}"`. Join them the same way to keep reading the entries that those versions wrote.
+ */
+interface CoroutineReqShieldCache<T> {
+    suspend fun get(
+        cacheName: String,
+        key: String,
+    ): ReqShieldData<T>?
 
     suspend fun put(
+        cacheName: String,
         key: String,
         value: ReqShieldData<T>,
         timeToLiveMillis: Long,
     ): Boolean
 
-    suspend fun evict(key: String): Boolean
+    suspend fun evict(
+        cacheName: String,
+        key: String,
+    ): Boolean
 }

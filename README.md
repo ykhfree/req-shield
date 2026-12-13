@@ -77,7 +77,7 @@ refresh dependencies with `./gradlew build --refresh-dependencies`.
 
 - Reactor 3.8 (the supported minimum) declares `Mono`'s type parameter non-null with JSpecify annotations, and the
   Kotlin compiler reports violations as errors by default. The Reactor-based API still uses nullable type arguments
-  such as `Mono<ReqShieldData<T>?>` (`AsyncCache.get`, `ReqShieldConfiguration.getCacheFunction`), so Kotlin code
+  such as `Mono<ReqShieldData<T>?>` (`ReactiveReqShieldCache.get`, `ReqShieldConfiguration.getCacheFunction`), so Kotlin code
   that implements or calls it fails to compile without a compiler option.
 - Until the API changes, compile such Kotlin code with `-Xjspecify-annotations=warn`, as the library's own Reactor
   modules and `req-shield-spring-boot4-webflux-example` do (see `reactorApiProjects` in the root build).
@@ -91,11 +91,23 @@ refresh dependencies with `./gradlew build --refresh-dependencies`.
 
 ### Cache key layout
 
-- The Spring adapters store every entry under `"{cacheName}::{key}"` (the same convention as Spring's `RedisCacheManager`).
-  `@ReqShieldCacheEvict` applies the same rule, so an evict with the same `cacheName` and the same key source always
-  targets the entry written by `@ReqShieldCacheable`.
-- Lock keys are derived from that namespaced key and prefixed with `reqshield:lock:`, so two caches that happen to use the
-  same raw key never share a lock or an entry.
+- The Spring adapters give the cache bean the `cacheName` of the annotation and the key of the call as two arguments:
+  `get(cacheName, key)`, `put(cacheName, key, value, timeToLiveMillis)` and `evict(cacheName, key)`. The key holds no
+  cache name. So an implementation can pick a cache by its name, for example with `CacheManager.getCache(cacheName)` of
+  a `CaffeineCacheManager`.
+- The cache bean implements `ReqShieldCache` (`core-spring`), `ReactiveReqShieldCache` (`core-spring-webflux`) or
+  `CoroutineReqShieldCache` (`core-spring-webflux-kotlin-coroutine`).
+- The implementation decides how a name and a key make an entry. Versions before 1.4.0 stored every entry under
+  `"{cacheName}::{key}"` (the convention of Spring's `RedisCacheManager`). To keep reading the entries that those
+  versions wrote, join the two the same way, as the Redis implementations of the example modules do.
+- `@ReqShieldCacheEvict` gives the cache the same name and key as `@ReqShieldCacheable`, so an evict with the same
+  `cacheName` and the same key source always targets the entry written by `@ReqShieldCacheable`.
+- Lock keys still hold the cache name: they are derived from `"{cacheName}::{key}"` and prefixed with `reqshield:lock:`,
+  so two caches that happen to use the same raw key never share a lock.
+- **Upgrading from versions before 1.4.0:** each method of the cache interface takes `cacheName` as its first argument,
+  and the WebFlux and coroutine interfaces, both named `AsyncCache` before, are now `ReactiveReqShieldCache` and
+  `CoroutineReqShieldCache`. Rename the interface, add the argument, and join `"$cacheName::$key"` where the old
+  implementation used the key as is.
 - If you call `ReqShield` directly (core / core-reactor / core-kotlin-coroutine), the key you pass is used as is.
 - `key` comes from one of three sources:
     - **Method arguments** (neither `key` nor `keyGenerator` is set), in the layout of Spring's `SimpleKeyGenerator`:

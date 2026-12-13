@@ -16,7 +16,7 @@
 
 package com.linecorp.cse.reqshield.spring4.webflux.example.service
 
-import com.linecorp.cse.reqshield.spring.webflux.cache.AsyncCache
+import com.linecorp.cse.reqshield.spring.webflux.cache.ReactiveReqShieldCache
 import com.linecorp.cse.reqshield.support.model.Product
 import com.linecorp.cse.reqshield.support.redis.AbstractRedisTest
 import org.awaitility.Awaitility.await
@@ -41,7 +41,7 @@ class CacheAnnotationTest : AbstractRedisTest() {
     private lateinit var sampleService: SampleService
 
     @Autowired
-    lateinit var asyncCache: AsyncCache<Product>
+    lateinit var reqShieldCache: ReactiveReqShieldCache<Product>
 
     @BeforeEach
     fun `reset request count`() {
@@ -69,7 +69,7 @@ class CacheAnnotationTest : AbstractRedisTest() {
             .verify()
 
         await().atMost(5, TimeUnit.SECONDS).until {
-            asyncCache.get("product::product-$testProductId").block() != null
+            reqShieldCache.get("product", "product-$testProductId").block() != null
         }
     }
 
@@ -99,7 +99,7 @@ class CacheAnnotationTest : AbstractRedisTest() {
         assertEquals(20, sampleService.getRequestCount(), "Request count should be 20")
 
         await().atMost(5, TimeUnit.SECONDS).until {
-            asyncCache.get("productOnlyUpdataCache::product-$testProductId").block() != null
+            reqShieldCache.get("productOnlyUpdataCache", "product-$testProductId").block() != null
         }
     }
 
@@ -124,7 +124,7 @@ class CacheAnnotationTest : AbstractRedisTest() {
             .verify()
 
         await().atMost(5, TimeUnit.SECONDS).until {
-            asyncCache.get("product::product-$testProductId").block() != null
+            reqShieldCache.get("product", "product-$testProductId").block() != null
         }
     }
 
@@ -144,9 +144,9 @@ class CacheAnnotationTest : AbstractRedisTest() {
 
         // then
         await().atMost(5, TimeUnit.SECONDS).until {
-            asyncCache.get("product::product-$testProductId").block() != null
+            reqShieldCache.get("product", "product-$testProductId").block() != null
         }
-        val cacheMono = asyncCache.get("product::product-$testProductId").block()
+        val cacheMono = reqShieldCache.get("product", "product-$testProductId").block()
         assertNotNull(cacheMono)
 
         // when
@@ -162,9 +162,9 @@ class CacheAnnotationTest : AbstractRedisTest() {
 
         // then
         await().atMost(5, TimeUnit.SECONDS).until {
-            asyncCache.get("product::product-$testProductId").block() == null
+            reqShieldCache.get("product", "product-$testProductId").block() == null
         }
-        val cacheMonoNull = asyncCache.get("product::product-$testProductId").block()
+        val cacheMonoNull = reqShieldCache.get("product", "product-$testProductId").block()
         assertNull(cacheMonoNull)
     }
 }

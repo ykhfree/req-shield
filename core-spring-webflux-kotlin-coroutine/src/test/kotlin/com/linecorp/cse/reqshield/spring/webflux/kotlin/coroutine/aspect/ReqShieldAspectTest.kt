@@ -18,7 +18,7 @@ package com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.aspect
 
 import com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.annotation.ReqShieldCacheEvict
 import com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.annotation.ReqShieldCacheable
-import com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.cache.AsyncCache
+import com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.cache.CoroutineReqShieldCache
 import com.linecorp.cse.reqshield.spring.webflux.kotlin.coroutine.cache.GlobalLockSupport
 import com.linecorp.cse.reqshield.support.BaseReqShieldModuleSupportTest
 import com.linecorp.cse.reqshield.support.constant.ConfigValues.DEFAULT_LOCK_TIMEOUT_MILLIS
@@ -63,10 +63,10 @@ private val log = LoggerFactory.getLogger(ReqShieldAspectTest::class.java)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
-    private val asyncCache: AsyncCache<Product> = InMemoryAsyncCache()
+    private val reqShieldCache: CoroutineReqShieldCache<Product> = InMemoryCoroutineReqShieldCache()
     private val joinPoint: ProceedingJoinPoint = mockk<ProceedingJoinPoint>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val reqShieldAspect: ReqShieldAspect<Product> = spyk(ReqShieldAspect(asyncCache))
+    private val reqShieldAspect: ReqShieldAspect<Product> = spyk(ReqShieldAspect(reqShieldCache))
     private val targetObject = spyk(TestBean())
     private val argument = mapOf("x" to "paramX", "y" to "paramY")
     private val mockContinuation = mockk<Continuation<Any?>>()
@@ -75,6 +75,8 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     private val cacheKeyGenerator = "customGenerator"
     private val spelEvaluatedKey = "paramXparamY"
     private val keyGeneratorKey = "KeyGeneratedByGenerator"
+
+    /** The key that ReqShield and its locks get. The cache gets [cacheName] and [spelEvaluatedKey] apart. */
     private val namespacedSpelKey = "$cacheName::$spelEvaluatedKey"
 
     private val beanFactory = mockk<BeanFactory>()
@@ -117,7 +119,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     @Test
     fun repeatedCallsShouldResolveTheMethodOnceAndReuseOneReqShield() =
         runTest {
-            asyncCache.put(namespacedSpelKey, ReqShieldData(methodReturn, 1000), 1000)
+            reqShieldCache.put(cacheName, spelEvaluatedKey, ReqShieldData(methodReturn, 1000), 1000)
             coEvery { joinPoint.proceed(any<Array<Any?>>()) } coAnswers { targetObject.cacheableWithCustomKey(argument) }
             val method = stubTargetMethod(TestBean::cacheableWithCustomKey.name)
 
@@ -184,7 +186,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     override fun verifyReqShieldCacheCreation() =
         runTest {
             val reqShieldData = ReqShieldData(methodReturn, 1000)
-            asyncCache.put(namespacedSpelKey, reqShieldData, 1000)
+            reqShieldCache.put(cacheName, spelEvaluatedKey, reqShieldData, 1000)
             coEvery { joinPoint.proceed(any<Array<Any?>>()) } coAnswers { targetObject.cacheableWithCustomKey(argument) }
             stubTargetMethod(TestBean::cacheableWithCustomKey.name)
 
@@ -199,7 +201,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     override fun reqShieldObjectShouldBeCreatedOnce() =
         runTest {
             val reqShieldData = ReqShieldData(methodReturn, 1000)
-            asyncCache.put(namespacedSpelKey, reqShieldData, 1000)
+            reqShieldCache.put(cacheName, spelEvaluatedKey, reqShieldData, 1000)
             coEvery { joinPoint.proceed(any<Array<Any?>>()) } coAnswers { targetObject.cacheableWithCustomKey(argument) }
             stubTargetMethod(TestBean::cacheableWithCustomKey.name)
 
@@ -214,8 +216,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         runTest {
             val reqShieldData = ReqShieldData(methodReturn, 1000)
             stubTargetMethod(TestBean::cacheableWithCustomKey.name)
-            val generatedKey = reqShieldAspect.getCacheableCacheKey(joinPoint)
-            asyncCache.put(generatedKey, reqShieldData, 1000)
+            reqShieldCache.put(cacheName, spelEvaluatedKey, reqShieldData, 1000)
             coEvery { joinPoint.proceed(any<Array<Any?>>()) } coAnswers { targetObject.cacheableWithCustomKey(argument) }
 
             val result = reqShieldAspect.aroundReqShieldCacheable(joinPoint)
@@ -229,7 +230,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
             val evicted = reqShieldAspect.aroundReqShieldCacheEvict(joinPoint)
 
             assertTrue(evicted as Boolean)
-            assertNull(asyncCache.get(generatedKey))
+            assertNull(reqShieldCache.get(cacheName, spelEvaluatedKey))
         }
 
     @Test
@@ -238,12 +239,12 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
             val reqShieldData = ReqShieldData(methodReturn, 1000)
             stubTargetMethod(TestBean::evictFailing.name)
             val evictKey = reqShieldAspect.getCacheEvictCacheKey(joinPoint)
-            asyncCache.put(evictKey, reqShieldData, 1000)
+            reqShieldCache.put(cacheName, evictKey, reqShieldData, 1000)
             coEvery { joinPoint.proceed(any<Array<Any?>>()) } coAnswers { targetObject.evictFailing(argument) }
 
             assertFailsWith<IllegalStateException> { reqShieldAspect.aroundReqShieldCacheEvict(joinPoint) }
 
-            assertNotNull(asyncCache.get(evictKey))
+            assertNotNull(reqShieldCache.get(cacheName, evictKey))
         }
 
     @Test
@@ -252,6 +253,14 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
             stubTargetMethod(TestBean::cacheableWithCustomKey.name)
 
             assertEquals(namespacedSpelKey, reqShieldAspect.getCacheableCacheKey(joinPoint))
+        }
+
+    @Test
+    fun evictionKeyShouldBeTheKeyOfTheCallWithoutTheCacheName() =
+        runTest {
+            stubTargetMethod(TestBean::evict.name)
+
+            assertEquals(spelEvaluatedKey, reqShieldAspect.getCacheEvictCacheKey(joinPoint))
         }
 
     @Test
@@ -346,7 +355,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     @Test
     fun globalLockRequiresTheCacheToImplementGlobalLockSupport() =
         runTest {
-            val plainCache = mockk<AsyncCache<Product>>()
+            val plainCache = mockk<CoroutineReqShieldCache<Product>>()
             val aspect = spyk(ReqShieldAspect(plainCache))
             aspect.setBeanFactory(beanFactory)
             stubTargetMethod(TestBean::cacheableWithGlobalLock.name, aspect)
@@ -363,10 +372,10 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     @Test
     fun globalLockIsAcquiredAndReleasedWithTheSameToken() =
         runTest {
-            val lockableCache = mockk<LockableAsyncCache<Product>>()
+            val lockableCache = mockk<LockableCoroutineReqShieldCache<Product>>()
             val tokenSlot = slot<String>()
-            coEvery { lockableCache.get(any()) } returns null
-            coEvery { lockableCache.put(any(), any(), any()) } returns true
+            coEvery { lockableCache.get(any(), any()) } returns null
+            coEvery { lockableCache.put(any(), any(), any(), any()) } returns true
             coEvery { lockableCache.globalLock(any(), capture(tokenSlot), any()) } returns true
             coEvery { lockableCache.globalUnLock(any(), any()) } returns true
 
@@ -384,11 +393,13 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
                 lockableCache.globalLock(expectedLockKey, tokenSlot.captured, DEFAULT_LOCK_TIMEOUT_MILLIS)
             }
             coVerify(exactly = 1) { lockableCache.globalUnLock(expectedLockKey, tokenSlot.captured) }
+            // The lock key carries the cache name, but the cache gets the name and the key apart
+            coVerify(exactly = 1) { lockableCache.put(cacheName, spelEvaluatedKey, any(), any()) }
         }
 
     /** A cache that opts in to global locking, as production code is expected to do. */
-    interface LockableAsyncCache<T> :
-        AsyncCache<T>,
+    interface LockableCoroutineReqShieldCache<T> :
+        CoroutineReqShieldCache<T>,
         GlobalLockSupport
 
     class TestBean {

@@ -18,14 +18,30 @@ package com.linecorp.cse.reqshield.spring.cache
 
 import com.linecorp.cse.reqshield.support.model.ReqShieldData
 
+/**
+ * The cache behind `@ReqShieldCacheable` and `@ReqShieldCacheEvict`.
+ *
+ * Each call gets the `cacheName` of the annotation and the key of the call apart, so an implementation can pick the
+ * cache of that name, for example with `CacheManager.getCache(cacheName)`. The key holds no cache name.
+ *
+ * The implementation decides how a name and a key make an entry. Versions before 1.4.0 stored every entry under
+ * `"{cacheName}::{key}"`. Join them the same way to keep reading the entries that those versions wrote.
+ */
 interface ReqShieldCache<T> {
-    fun get(key: String): ReqShieldData<T>?
+    fun get(
+        cacheName: String,
+        key: String,
+    ): ReqShieldData<T>?
 
     fun put(
+        cacheName: String,
         key: String,
         value: ReqShieldData<T>,
         timeToLiveMillis: Long,
     )
 
-    fun evict(key: String): Boolean?
+    fun evict(
+        cacheName: String,
+        key: String,
+    ): Boolean?
 }
