@@ -57,6 +57,9 @@ import java.util.concurrent.TimeUnit
 
 private val log = LoggerFactory.getLogger(ReqShieldAspectTest::class.java)
 
+/** Differs from the default TTL, so a test sees whether the aspect passes the TTL of the annotation. */
+private const val ANNOTATION_TTL_MILLIS = 12_345L
+
 class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     private val executor = Executors.newScheduledThreadPool(2)
 
@@ -351,6 +354,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         assertEquals(lockCall.lockKey, unLockCall.lockKey)
         assertEquals(lockCall.token, unLockCall.token)
         assertNotNull(globalLockCache.get(cacheName, spelEvaluatedKey))
+        assertEquals(listOf(ANNOTATION_TTL_MILLIS), globalLockCache.putTimeToLiveMillis)
     }
 
     @Test
@@ -480,6 +484,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
             cacheName = "TestCacheName",
             key = "#paramMap['x'] + #paramMap['y']",
             isLocalLock = false,
+            timeToLiveMillis = ANNOTATION_TTL_MILLIS,
         )
         fun cacheableWithGlobalLock(paramMap: Map<String, String>): String = "ReturnValue: $paramMap"
 
@@ -499,7 +504,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         ): Any = "KeyGeneratedByGenerator"
     }
 
-    /** Cache that opts in to global locking; it records every lock call so the token can be compared. */
+    /** Cache that opts in to global locking; it records the lock calls and the TTL of each write. */
     class GlobalLockReqShieldCache :
         ReqShieldCache<Product>,
         GlobalLockSupport {
@@ -516,6 +521,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
 
         val lockCalls: MutableList<LockCall> = Collections.synchronizedList(mutableListOf())
         val unLockCalls: MutableList<UnLockCall> = Collections.synchronizedList(mutableListOf())
+        val putTimeToLiveMillis: MutableList<Long> = Collections.synchronizedList(mutableListOf())
 
         private val store = ConcurrentHashMap<Pair<String, String>, ReqShieldData<Product>>()
 
@@ -530,6 +536,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
             value: ReqShieldData<Product>,
             timeToLiveMillis: Long,
         ) {
+            putTimeToLiveMillis.add(timeToLiveMillis)
             store[cacheName to key] = value
         }
 

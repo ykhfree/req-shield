@@ -49,6 +49,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** Differs from the default TTL, so a test sees whether the aspect passes the TTL of the annotation. */
+private const val ANNOTATION_TTL_MILLIS = 12_345L
+
 class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     private val reqShieldCache: ReactiveReqShieldCache<Product> = InMemoryReactiveReqShieldCache()
     private val joinPoint = mockk<ProceedingJoinPoint>()
@@ -398,7 +401,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         verify(exactly = 1) { lockableCache.globalLock(expectedLockKey, tokenSlot.captured, DEFAULT_LOCK_TIMEOUT_MILLIS) }
         verify(exactly = 1) { lockableCache.globalUnLock(expectedLockKey, tokenSlot.captured) }
         // The lock key carries the cache name, but the cache gets the name and the key apart
-        verify(timeout = 5000, exactly = 1) { lockableCache.put(cacheName, "paramX", any(), any()) }
+        verify(timeout = 5000, exactly = 1) { lockableCache.put(cacheName, "paramX", any(), ANNOTATION_TTL_MILLIS) }
     }
 
     @Test
@@ -449,7 +452,12 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         )
         fun cacheableWithNullHandlingError(paramMap: Map<String, String>): Mono<Product> = Mono.empty()
 
-        @ReqShieldCacheable(cacheName = "TestCacheName", key = "#paramMap['x']", isLocalLock = false)
+        @ReqShieldCacheable(
+            cacheName = "TestCacheName",
+            key = "#paramMap['x']",
+            isLocalLock = false,
+            timeToLiveMillis = ANNOTATION_TTL_MILLIS,
+        )
         fun cacheableWithGlobalLock(paramMap: Map<String, String>): Mono<Product> = Mono.justOrEmpty(Product("testProduct", "testCategory"))
 
         @ReqShieldCacheEvict(cacheName = "TestCacheName")

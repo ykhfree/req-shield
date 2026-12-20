@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.springframework.cache.Cache
 import org.springframework.cache.CacheManager
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
@@ -138,8 +139,9 @@ class ReqShieldAspectCacheManagerIntegrationTest {
     /**
      * Stores the [ReqShieldData] itself, so the age of an entry survives like in any other implementation.
      * A Spring `Cache` has no TTL for each entry, so this class drops `timeToLiveMillis`.
-     * A real one sets `expireAfterWrite` of the cache to at least the longest `timeToLiveMillis` of the annotations.
+     * A real one sets `expireAfterWrite` of the cache to the longest `timeToLiveMillis` of the annotations.
      * Or it treats an entry older than its `timeToLiveMillis` as absent in `get`.
+     * An unknown cache name fails the call, so a wrong name cannot turn the cache off without an error.
      */
     class CacheManagerReqShieldCache(
         private val cacheManager: CacheManager,
@@ -149,7 +151,7 @@ class ReqShieldAspectCacheManagerIntegrationTest {
             cacheName: String,
             key: String,
         ): Mono<ReqShieldData<String>?> =
-            Mono.fromCallable { cacheManager.getCache(cacheName)?.get(key, ReqShieldData::class.java) as ReqShieldData<String>? }
+            Mono.fromCallable { cacheOf(cacheName).get(key, ReqShieldData::class.java) as ReqShieldData<String>? }
 
         override fun put(
             cacheName: String,
@@ -158,15 +160,16 @@ class ReqShieldAspectCacheManagerIntegrationTest {
             timeToLiveMillis: Long,
         ): Mono<Boolean> =
             Mono.fromCallable {
-                val cache = cacheManager.getCache(cacheName) ?: return@fromCallable false
-                cache.put(key, value)
+                cacheOf(cacheName).put(key, value)
                 true
             }
 
         override fun evict(
             cacheName: String,
             key: String,
-        ): Mono<Boolean> = Mono.fromCallable { cacheManager.getCache(cacheName)?.evictIfPresent(key) ?: false }
+        ): Mono<Boolean> = Mono.fromCallable { cacheOf(cacheName).evictIfPresent(key) }
+
+        private fun cacheOf(cacheName: String): Cache = requireNotNull(cacheManager.getCache(cacheName)) { "No cache named '$cacheName'" }
     }
 
     @Configuration

@@ -61,6 +61,9 @@ import kotlin.test.assertFailsWith
 
 private val log = LoggerFactory.getLogger(ReqShieldAspectTest::class.java)
 
+/** Differs from the default TTL, so a test sees whether the aspect passes the TTL of the annotation. */
+private const val ANNOTATION_TTL_MILLIS = 12_345L
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
     private val reqShieldCache: CoroutineReqShieldCache<Product> = InMemoryCoroutineReqShieldCache()
@@ -394,7 +397,7 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
             }
             coVerify(exactly = 1) { lockableCache.globalUnLock(expectedLockKey, tokenSlot.captured) }
             // The lock key carries the cache name, but the cache gets the name and the key apart
-            coVerify(exactly = 1) { lockableCache.put(cacheName, spelEvaluatedKey, any(), any()) }
+            coVerify(exactly = 1) { lockableCache.put(cacheName, spelEvaluatedKey, any(), ANNOTATION_TTL_MILLIS) }
         }
 
     /** A cache that opts in to global locking, as production code is expected to do. */
@@ -409,7 +412,12 @@ class ReqShieldAspectTest : BaseReqShieldModuleSupportTest {
         @ReqShieldCacheable(cacheName = "OtherCacheName", key = "#paramMap['x'] + #paramMap['y']")
         suspend fun cacheableWithOtherCacheName(paramMap: Map<String, String>): String = "ReturnValue: $paramMap"
 
-        @ReqShieldCacheable(cacheName = "TestCacheName", key = "#paramMap['x'] + #paramMap['y']", isLocalLock = false)
+        @ReqShieldCacheable(
+            cacheName = "TestCacheName",
+            key = "#paramMap['x'] + #paramMap['y']",
+            isLocalLock = false,
+            timeToLiveMillis = ANNOTATION_TTL_MILLIS,
+        )
         suspend fun cacheableWithGlobalLock(paramMap: Map<String, String>): String = "ReturnValue: $paramMap"
 
         @ReqShieldCacheable(cacheName = "TestCacheName", key = "#paramMap['missing']")
