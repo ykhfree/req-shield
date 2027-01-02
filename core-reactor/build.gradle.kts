@@ -24,4 +24,7 @@ dependencies {
     testImplementation(rootProject.libs.reactor.test)
     testImplementation(rootProject.libs.lettuce)
     testImplementation(testFixtures(project(":support")))
+    testImplementation(rootProject.libs.kotest.property)
+    // checkAll of Kotest is a suspend function
+    testImplementation(rootProject.libs.kotlin.coroutine)
 }

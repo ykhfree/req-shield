@@ -25,4 +25,5 @@ dependencies {
     testImplementation(rootProject.libs.lettuce)
     testImplementation(rootProject.libs.kotlin.coroutine.jdk8)
     testImplementation(testFixtures(project(":support")))
+    testImplementation(rootProject.libs.kotest.property)
 }

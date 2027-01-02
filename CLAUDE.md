@@ -142,6 +142,7 @@ Contains shared:
 ### Test Categories
 - **Unit Tests**: Test individual components in isolation
 - **Integration Tests**: Test Spring integration with real Redis containers
+- **Property Tests** (`*PropertyTest`): Kotest's `checkAll` inside a JUnit test, in `support` and the three core modules. They check generated inputs or call sequences, most of them against a plain model. A failure prints a shrunk counterexample and a seed; `checkAll(PropTestConfig(seed = ...), ...)` repeats it. Lock maps and signals are shared in the JVM, so each run uses keys of its own
 - **Base Test Classes**: Located in `support/src/testFixtures/` for reuse across modules
 
 ## Version Compatibility

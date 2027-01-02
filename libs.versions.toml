@@ -14,6 +14,8 @@ springBootExample = "4.1.2"
 springDependency = "1.1.7"
 junit = "6.0.3"
 testcontainers = "1.21.4"
+# Property-based tests. Its stdlib and coroutines must not be newer than the minimums above.
+kotest = "6.3.0"
 # Test-time logging backend of the library modules, and of ktlint (see the root build).
 logback = "1.5.38"
 # Netty for the Redis client in the library tests (see the root build).
@@ -74,6 +76,7 @@ commons-compress = { module = "org.apache.commons:commons-compress", version = "
 mockk = { module = "io.mockk:mockk", version = "1.13.14" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-coroutine-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinCoroutine" }
+kotest-property = { module = "io.kotest:kotest-property", version.ref = "kotest" }
 awaitility = { module = "org.awaitility:awaitility", version = "4.1.0" }
 reactor-test = { module = "io.projectreactor:reactor-test", version.ref = "reactor" }
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }

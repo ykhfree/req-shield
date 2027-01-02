@@ -28,6 +28,9 @@ dependencies {
     testFixturesImplementation(rootProject.libs.spring.context)
     testFixturesImplementation(rootProject.libs.spring.test)
     testFixturesImplementation(rootProject.libs.spring.boot.test)
+    testImplementation(rootProject.libs.kotest.property)
+    // checkAll of Kotest is a suspend function
+    testImplementation(rootProject.libs.kotlin.coroutine)
 
     constraints {
         // Testcontainers 1.21.4 (the latest 1.x) brings commons-compress 1.24.0 (CVE-2024-25710, CVE-2024-26308).

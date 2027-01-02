@@ -21,5 +21,8 @@ plugins {
 dependencies {
     api(project(":support"))
     testImplementation(testFixtures(project(":support")))
+    testImplementation(rootProject.libs.kotest.property)
+    // checkAll of Kotest is a suspend function
+    testImplementation(rootProject.libs.kotlin.coroutine)
     testImplementation(rootProject.libs.lettuce)
 }
